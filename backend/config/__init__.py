@@ -1,0 +1,1 @@
+"""BugTrack AI configuration package."""
