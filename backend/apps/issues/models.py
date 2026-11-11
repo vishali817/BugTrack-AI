@@ -40,7 +40,10 @@ class HistoryEventType(models.TextChoices):
     ASSIGNEE_CHANGED = 'ASSIGNEE_CHANGED', 'Assignee Changed'
     FIELD_UPDATED = 'FIELD_UPDATED', 'Field Updated'
     COMMENT_ADDED = 'COMMENT_ADDED', 'Comment Added'
+    COMMENT_MODIFIED = 'COMMENT_MODIFIED', 'Comment Modified'
+    COMMENT_DELETED = 'COMMENT_DELETED', 'Comment Deleted'
     ATTACHMENT_ADDED = 'ATTACHMENT_ADDED', 'Attachment Added'
+    ATTACHMENT_DELETED = 'ATTACHMENT_DELETED', 'Attachment Deleted'
 
 class Label(TimeStampedModel):
     """Project-scoped label taxonomy."""

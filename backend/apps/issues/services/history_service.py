@@ -76,3 +76,71 @@ class HistoryService:
                 record = cls.log_field_change(issue, actor, field_name, old_val, new_val)
                 records.append(record)
         return records
+
+    # ------------------------------------------------------------------ #
+    # Comment event logging                                                #
+    # ------------------------------------------------------------------ #
+
+    @staticmethod
+    def log_comment_added(issue: Issue, actor, comment) -> IssueHistory:
+        """Record a COMMENT_ADDED event when a new comment is posted."""
+        return IssueHistory.objects.create(
+            issue=issue,
+            actor=actor,
+            event_type=HistoryEventType.COMMENT_ADDED,
+            field_name='comment',
+            old_value=None,
+            new_value=str(comment.id),
+        )
+
+    @staticmethod
+    def log_comment_modified(issue: Issue, actor, old_content: str, new_content: str) -> IssueHistory:
+        """Record a COMMENT_MODIFIED event when a comment is edited."""
+        return IssueHistory.objects.create(
+            issue=issue,
+            actor=actor,
+            event_type=HistoryEventType.COMMENT_MODIFIED,
+            field_name='comment',
+            old_value=old_content[:500] if old_content else None,
+            new_value=new_content[:500] if new_content else None,
+        )
+
+    @staticmethod
+    def log_comment_deleted(issue: Issue, actor, comment_content: str) -> IssueHistory:
+        """Record a COMMENT_DELETED event when a comment is removed."""
+        return IssueHistory.objects.create(
+            issue=issue,
+            actor=actor,
+            event_type=HistoryEventType.COMMENT_DELETED,
+            field_name='comment',
+            old_value=comment_content[:500] if comment_content else None,
+            new_value=None,
+        )
+
+    # ------------------------------------------------------------------ #
+    # Attachment event logging                                             #
+    # ------------------------------------------------------------------ #
+
+    @staticmethod
+    def log_attachment_added(issue: Issue, actor, attachment) -> IssueHistory:
+        """Record an ATTACHMENT_ADDED event when a file is uploaded."""
+        return IssueHistory.objects.create(
+            issue=issue,
+            actor=actor,
+            event_type=HistoryEventType.ATTACHMENT_ADDED,
+            field_name='attachment',
+            old_value=None,
+            new_value=attachment.original_filename,
+        )
+
+    @staticmethod
+    def log_attachment_deleted(issue: Issue, actor, filename: str) -> IssueHistory:
+        """Record an ATTACHMENT_DELETED event when a file is removed."""
+        return IssueHistory.objects.create(
+            issue=issue,
+            actor=actor,
+            event_type=HistoryEventType.ATTACHMENT_DELETED,
+            field_name='attachment',
+            old_value=filename,
+            new_value=None,
+        )

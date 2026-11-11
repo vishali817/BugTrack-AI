@@ -4,6 +4,8 @@ Serializers for BugTrack AI Issues and Audit History.
 Handles representation and validation for:
 - Issue listing, detail retrieval, creation, and partial updates
 - Audit history events (read-only)
+- Comments (CRUD)
+- Attachments (upload metadata and read-only detail)
 """
 
 from rest_framework import serializers
@@ -17,10 +19,16 @@ from apps.issues.models import (
     IssueCategory,
     IssueHistory,
     Label,
+    Comment,
+    Attachment,
 )
 
 User = get_user_model()
 
+
+# ---------------------------------------------------------------------------
+# Shared user summary
+# ---------------------------------------------------------------------------
 
 class IssueUserSummarySerializer(serializers.ModelSerializer):
     """Minimal representation of a user linked to an issue (reporter/assignee/actor)."""
@@ -29,16 +37,24 @@ class IssueUserSummarySerializer(serializers.ModelSerializer):
     class Meta:
         model = User
         fields = ['id', 'email', 'username', 'full_name', 'avatar_url']
-        read_only_fields = fields
+        read_only_fields = ['id', 'email', 'username', 'full_name', 'avatar_url']
 
+
+# ---------------------------------------------------------------------------
+# Label
+# ---------------------------------------------------------------------------
 
 class LabelSerializer(serializers.ModelSerializer):
     """Serializer for project labels."""
     class Meta:
         model = Label
         fields = ['id', 'name', 'color_hex']
-        read_only_fields = fields
+        read_only_fields = ['id', 'name', 'color_hex']
 
+
+# ---------------------------------------------------------------------------
+# Issue serializers
+# ---------------------------------------------------------------------------
 
 class IssueListSerializer(serializers.ModelSerializer):
     """
@@ -62,7 +78,10 @@ class IssueListSerializer(serializers.ModelSerializer):
             'created_at',
             'updated_at',
         ]
-        read_only_fields = fields
+        read_only_fields = [
+            'id', 'issue_key', 'title', 'status', 'priority', 'severity',
+            'category', 'reporter', 'assignee', 'created_at', 'updated_at',
+        ]
 
 
 class IssueDetailSerializer(serializers.ModelSerializer):
@@ -99,7 +118,12 @@ class IssueDetailSerializer(serializers.ModelSerializer):
             'created_at',
             'updated_at',
         ]
-        read_only_fields = fields
+        read_only_fields = [
+            'id', 'issue_key', 'project_id', 'project_key', 'title',
+            'description', 'steps_to_reproduce', 'expected_behavior',
+            'actual_behavior', 'status', 'priority', 'severity', 'category',
+            'reporter', 'assignee', 'labels', 'history_count', 'created_at', 'updated_at',
+        ]
 
     def get_history_count(self, obj):
         return obj.history.count()
@@ -271,4 +295,107 @@ class IssueHistorySerializer(serializers.ModelSerializer):
             'new_value',
             'created_at',
         ]
-        read_only_fields = fields
+        read_only_fields = [
+            'id', 'issue_id', 'actor', 'event_type', 'event_display',
+            'field_name', 'old_value', 'new_value', 'created_at',
+        ]
+
+
+# ---------------------------------------------------------------------------
+# Comment serializers
+# ---------------------------------------------------------------------------
+
+class CommentSerializer(serializers.ModelSerializer):
+    """
+    Read-only representation of a comment, including embedded author summary.
+    Clients never receive raw author PKs — only the user summary sub-object.
+    """
+    author = IssueUserSummarySerializer(read_only=True)
+
+    class Meta:
+        model = Comment
+        fields = [
+            'id',
+            'issue_id',
+            'author',
+            'content',
+            'created_at',
+            'updated_at',
+        ]
+        read_only_fields = ['id', 'issue_id', 'author', 'created_at', 'updated_at']
+
+
+class CommentCreateSerializer(serializers.Serializer):
+    """
+    Input validation for creating a new comment.
+    Only 'content' is accepted — author, issue, timestamps are server-side.
+    """
+    content = serializers.CharField(
+        min_length=1,
+        max_length=5000,
+        help_text="Comment body (1-5000 characters).",
+    )
+
+    def validate_content(self, value):
+        stripped = value.strip()
+        if not stripped:
+            raise serializers.ValidationError("Comment content cannot be blank.")
+        return stripped
+
+
+class CommentUpdateSerializer(serializers.Serializer):
+    """
+    Input validation for editing an existing comment.
+    Only 'content' may be updated.
+    """
+    content = serializers.CharField(
+        min_length=1,
+        max_length=5000,
+        help_text="Replacement comment body (1-5000 characters).",
+    )
+
+    def validate_content(self, value):
+        stripped = value.strip()
+        if not stripped:
+            raise serializers.ValidationError("Comment content cannot be blank.")
+        return stripped
+
+
+# ---------------------------------------------------------------------------
+# Attachment serializers
+# ---------------------------------------------------------------------------
+
+class AttachmentSerializer(serializers.ModelSerializer):
+    """
+    Read-only metadata representation of an attachment.
+    The internal file_path is NEVER exposed to clients.
+    """
+    uploader = IssueUserSummarySerializer(read_only=True)
+
+    class Meta:
+        model = Attachment
+        fields = [
+            'id',
+            'issue_id',
+            'uploader',
+            'original_filename',
+            'file_type',
+            'file_size_bytes',
+            'created_at',
+        ]
+        read_only_fields = [
+            'id', 'issue_id', 'uploader', 'original_filename',
+            'file_type', 'file_size_bytes', 'created_at',
+        ]
+
+
+class AttachmentUploadSerializer(serializers.Serializer):
+    """
+    Input serializer for file uploads.
+    Accepts a single 'file' field. MIME/size validation is delegated to
+    LocalFileSystemStorageService.validate_file() inside AttachmentService.
+    """
+    file = serializers.FileField(
+        allow_empty_file=False,
+        help_text="File to attach. Max 10 MB. Allowed: PNG, JPEG, WEBP, PDF, TXT, JSON, CSV.",
+    )
