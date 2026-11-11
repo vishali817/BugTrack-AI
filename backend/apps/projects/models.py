@@ -31,6 +31,11 @@ class Project(TimeStampedModel):
         null=True,
         related_name='created_projects'
     )
+    issue_counter = models.PositiveIntegerField(
+        default=0,
+        help_text="Monotonically increasing counter used to generate sequential issue keys (e.g. CORE-1, CORE-2). "
+                  "Incremented atomically via SELECT FOR UPDATE inside a transaction."
+    )
 
     class Meta:
         db_table = 'projects'
