@@ -3,67 +3,98 @@
  */
 
 import React from 'react';
-import { Routes, Route, Navigate, Link } from 'react-router-dom';
+import { Routes, Route, Navigate, Link, Outlet } from 'react-router-dom';
 import { LoginPage } from '../features/auth/LoginPage';
 import { RegisterPage } from '../features/auth/RegisterPage';
 import { ProfilePage } from '../features/auth/ProfilePage';
 import { ProtectedRoute } from './ProtectedRoute';
+import { AppLayout } from '../layouts/AppLayout';
 import { useAuth } from '../hooks/useAuth';
-import { FolderGit2, User, LogOut, CheckCircle2, ArrowRight } from 'lucide-react';
+import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '../components/common/Card';
+import { Button } from '../components/common/Button';
+import { Badge } from '../components/common/Badge';
+import { FolderGit2, ArrowRight, ShieldCheck, CheckCircle2 } from 'lucide-react';
 
 /**
- * Temporary projects landing card for Milestone 6.2 validation.
+ * Projects landing view for Milestone 6.3 validation.
  * Full project management UI will be constructed in Milestone 6.4.
  */
-const ProjectsLandingPlaceholder: React.FC = () => {
-  const { user, logout } = useAuth();
+const ProjectsLandingView: React.FC = () => {
+  const { user } = useAuth();
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col justify-center items-center p-6">
-      <div className="max-w-md w-full bg-slate-900/80 border border-slate-800 rounded-2xl p-6 sm:p-8 shadow-2xl backdrop-blur">
-        <div className="p-3 bg-indigo-600 rounded-xl w-fit mb-5 shadow-lg shadow-indigo-600/30">
-          <FolderGit2 className="w-6 h-6 text-white" />
-        </div>
-
-        <h1 className="text-xl font-bold text-white mb-1">
-          Welcome, {user?.first_name || user?.username}!
+    <div className="space-y-6 max-w-4xl">
+      <div>
+        <h1 className="text-2xl font-bold tracking-tight text-slate-900">
+          Welcome back, {user?.first_name || user?.username}!
         </h1>
-        <p className="text-xs text-slate-400 mb-6">
-          Phase 6.2 Authentication and Session Restoration verified successfully.
+        <p className="text-sm text-slate-500 mt-1">
+          BugTrack AI SaaS Dashboard and Application Layout initialized.
         </p>
+      </div>
 
-        <div className="space-y-3 mb-6">
-          <div className="p-3 bg-slate-950/60 border border-slate-800 rounded-xl text-xs text-slate-300 flex items-center justify-between">
-            <span className="text-slate-400">Authenticated as:</span>
-            <span className="font-mono text-indigo-400">{user?.email}</span>
-          </div>
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+        <Card className="border-indigo-100 bg-gradient-to-br from-white to-indigo-50/30">
+          <CardHeader>
+            <div className="w-10 h-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center mb-2 shadow-sm">
+              <FolderGit2 className="w-5 h-5" />
+            </div>
+            <CardTitle>Projects & Issues</CardTitle>
+            <CardDescription>
+              Collaborate on issues, track progress, and inspect project health.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <div className="space-y-2.5 text-xs text-slate-600 mb-5">
+              <div className="flex items-center justify-between p-2.5 rounded-lg bg-white border border-slate-200/80">
+                <span className="text-slate-500">Active Account:</span>
+                <span className="font-semibold text-slate-900">{user?.email}</span>
+              </div>
+              <div className="flex items-center justify-between p-2.5 rounded-lg bg-white border border-slate-200/80">
+                <span className="text-slate-500">Membership Count:</span>
+                <Badge variant="primary">{user?.projects_count || 0} Projects</Badge>
+              </div>
+            </div>
+            <Link to="/profile">
+              <Button variant="outline" size="sm" className="w-full">
+                <span>View Account Settings</span>
+                <ArrowRight className="w-3.5 h-3.5 ml-auto" />
+              </Button>
+            </Link>
+          </CardContent>
+        </Card>
 
-          <div className="p-3 bg-slate-950/60 border border-slate-800 rounded-xl text-xs text-slate-300 flex items-center justify-between">
-            <span className="text-slate-400">Security Mode:</span>
-            <span className="text-emerald-400 flex items-center gap-1">
-              <CheckCircle2 className="w-3.5 h-3.5" /> In-Memory JWT
-            </span>
-          </div>
-        </div>
-
-        <div className="flex flex-col gap-2.5">
-          <Link
-            to="/profile"
-            className="w-full py-2.5 px-4 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold rounded-xl transition-all flex items-center justify-center gap-2"
-          >
-            <User className="w-3.5 h-3.5" />
-            <span>Manage User Profile</span>
-            <ArrowRight className="w-3.5 h-3.5 ml-auto" />
-          </Link>
-
-          <button
-            onClick={() => logout()}
-            className="w-full py-2.5 px-4 bg-slate-950 hover:bg-red-500/10 border border-slate-800 hover:border-red-500/30 text-slate-300 hover:text-red-400 text-xs font-medium rounded-xl transition-all flex items-center justify-center gap-2"
-          >
-            <LogOut className="w-3.5 h-3.5" />
-            <span>Sign Out</span>
-          </button>
-        </div>
+        <Card>
+          <CardHeader>
+            <div className="w-10 h-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center mb-2 shadow-sm">
+              <ShieldCheck className="w-5 h-5" />
+            </div>
+            <CardTitle>Session & Security Status</CardTitle>
+            <CardDescription>
+              Verified Phase 6.1 and 6.2 security guarantees.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <ul className="space-y-2 text-xs text-slate-600">
+              <li className="flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
+                <span>In-Memory Access Token (Zero localStorage footprint)</span>
+              </li>
+              <li className="flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
+                <span>HTTP-Only Refresh Cookie with CSRF protection</span>
+              </li>
+              <li className="flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
+                <span>Responsive Light Theme SaaS Layout verified</span>
+              </li>
+              <li className="flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
+                <span>Single-promise 401 refresh concurrency control</span>
+              </li>
+            </ul>
+          </CardContent>
+        </Card>
       </div>
     </div>
   );
@@ -76,9 +107,17 @@ export const AppRoutes: React.FC = () => {
       <Route path="/login" element={<LoginPage />} />
       <Route path="/register" element={<RegisterPage />} />
 
-      {/* Protected Routes */}
-      <Route element={<ProtectedRoute />}>
-        <Route path="/projects" element={<ProjectsLandingPlaceholder />} />
+      {/* Protected Routes wrapped in AppLayout */}
+      <Route
+        element={
+          <ProtectedRoute>
+            <AppLayout>
+              <Outlet />
+            </AppLayout>
+          </ProtectedRoute>
+        }
+      >
+        <Route path="/projects" element={<ProjectsLandingView />} />
         <Route path="/profile" element={<ProfilePage />} />
       </Route>
 
