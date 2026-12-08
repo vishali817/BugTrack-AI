@@ -23,10 +23,13 @@ export const Breadcrumbs: React.FC<BreadcrumbsProps> = ({ customItems }) => {
     const items: BreadcrumbItem[] = [{ label: 'Dashboard', path: '/projects' }];
 
     let accumulatedPath = '';
+    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
     segments.forEach((seg, idx) => {
       accumulatedPath += `/${seg}`;
       const isLast = idx === segments.length - 1;
-      const formatted = seg.charAt(0).toUpperCase() + seg.slice(1).replace(/-/g, ' ');
+      const formatted = uuidRegex.test(seg)
+        ? 'Project Details'
+        : seg.charAt(0).toUpperCase() + seg.slice(1).replace(/-/g, ' ');
       items.push({
         label: formatted,
         path: isLast ? undefined : accumulatedPath,
