@@ -7,7 +7,7 @@ import { UserSummary } from './auth';
 export interface Attachment {
   id: string;
   issue_id: string;
-  uploader: UserSummary;
+  uploader: UserSummary | null;
   original_filename: string;
   file_type: string;
   file_size_bytes: number;

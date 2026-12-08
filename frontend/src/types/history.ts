@@ -20,7 +20,7 @@ export type HistoryEventType =
 export interface IssueHistory {
   id: string;
   issue_id: string;
-  actor: UserSummary;
+  actor: UserSummary | null;
   event_type: HistoryEventType;
   event_display: string;
   field_name: string | null;

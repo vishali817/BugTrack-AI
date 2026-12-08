@@ -48,6 +48,9 @@ import { EmptyState } from '../../components/common/EmptyState';
 import { ErrorAlert } from '../../components/common/ErrorAlert';
 import { ConfirmDialog } from '../../components/common/ConfirmDialog';
 import { EditIssueModal } from './EditIssueModal';
+import { IssueCommentsSection } from './IssueCommentsSection';
+import { IssueAttachmentsSection } from './IssueAttachmentsSection';
+import { IssueActivityTimeline } from './IssueActivityTimeline';
 
 const CONFIRM_REQUIRED_TARGET_STATUSES: IssueStatus[] = ['RESOLVED', 'CLOSED'];
 
@@ -113,6 +116,18 @@ export const IssueDetailPage: React.FC = () => {
   const [confirmTransitionTo, setConfirmTransitionTo] = useState<IssueStatus | null>(null);
   const [transitionError, setTransitionError] = useState<string | null>(null);
   const [transitionSuccess, setTransitionSuccess] = useState<string | null>(null);
+  const [activityRefreshKey, setActivityRefreshKey] = useState(0);
+
+  const handleActivityChanged = useCallback(async () => {
+    setActivityRefreshKey((k) => k + 1);
+    if (!projectId || !issueId) return;
+    try {
+      const refreshedIssue = await issueService.getIssue(projectId, issueId);
+      setIssue(refreshedIssue);
+    } catch {
+      // Non-blocking refresh of metadata counter
+    }
+  }, [projectId, issueId]);
 
   const fetchData = useCallback(async () => {
     if (!projectId || !issueId) return;
@@ -158,6 +173,7 @@ export const IssueDetailPage: React.FC = () => {
       });
       setIssue(updated);
       setConfirmTransitionTo(null);
+      setActivityRefreshKey((k) => k + 1);
       setTransitionSuccess(
         `Issue ${updated.issue_key} status changed to ${formatStatusLabel(updated.status)}.`
       );
@@ -436,6 +452,29 @@ export const IssueDetailPage: React.FC = () => {
               </CardContent>
             </Card>
           )}
+
+          {/* Attachments */}
+          <IssueAttachmentsSection
+            projectId={project.id}
+            issueId={issue.id}
+            currentUserRole={currentUserRole}
+            onActivityChanged={handleActivityChanged}
+          />
+
+          {/* Comments */}
+          <IssueCommentsSection
+            projectId={project.id}
+            issueId={issue.id}
+            currentUserRole={currentUserRole}
+            onActivityChanged={handleActivityChanged}
+          />
+
+          {/* Activity Timeline */}
+          <IssueActivityTimeline
+            projectId={project.id}
+            issueId={issue.id}
+            refreshTrigger={activityRefreshKey}
+          />
         </div>
 
         {/* Right Sidebar: Status Workflow & Metadata */}
@@ -567,7 +606,10 @@ export const IssueDetailPage: React.FC = () => {
         members={members}
         currentUserRole={currentUserRole}
         onClose={() => setIsEditOpen(false)}
-        onUpdated={(updated) => setIssue(updated)}
+        onUpdated={(updated) => {
+          setIssue(updated);
+          setActivityRefreshKey((k) => k + 1);
+        }}
       />
 
       {/* Confirmation for important status transitions */}

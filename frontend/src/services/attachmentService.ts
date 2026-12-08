@@ -8,15 +8,26 @@
  */
 
 import { apiClient } from './api';
+import { PaginatedResponse } from '../types/api';
 import { Attachment, UploadProgressCallback } from '../types/attachment';
 
 export const attachmentService = {
   /**
-   * List all attachment metadata records for an issue.
+   * List paginated attachment metadata records for an issue.
    */
-  async listAttachments(projectId: string, issueId: string): Promise<Attachment[]> {
-    const response = await apiClient.get<Attachment[]>(
-      `/projects/${projectId}/issues/${issueId}/attachments/`
+  async listAttachments(
+    projectId: string,
+    issueId: string,
+    page?: number,
+    pageSize?: number
+  ): Promise<PaginatedResponse<Attachment>> {
+    const params: Record<string, number> = {};
+    if (page) params.page = page;
+    if (pageSize) params.page_size = pageSize;
+
+    const response = await apiClient.get<PaginatedResponse<Attachment>>(
+      `/projects/${projectId}/issues/${issueId}/attachments/`,
+      { params }
     );
     return response.data;
   },
