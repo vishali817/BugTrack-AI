@@ -9,6 +9,7 @@ import { RegisterPage } from '../features/auth/RegisterPage';
 import { ProfilePage } from '../features/auth/ProfilePage';
 import { ProjectsPage } from '../features/projects/ProjectsPage';
 import { ProjectDetailPage } from '../features/projects/ProjectDetailPage';
+import { IssueDetailPage } from '../features/issues/IssueDetailPage';
 import { ProtectedRoute } from './ProtectedRoute';
 import { AppLayout } from '../layouts/AppLayout';
 
@@ -31,6 +32,7 @@ export const AppRoutes: React.FC = () => {
       >
         <Route path="/projects" element={<ProjectsPage />} />
         <Route path="/projects/:projectId" element={<ProjectDetailPage />} />
+        <Route path="/projects/:projectId/issues/:issueId" element={<IssueDetailPage />} />
         <Route path="/profile" element={<ProfilePage />} />
       </Route>
 

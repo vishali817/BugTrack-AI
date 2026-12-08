@@ -11,9 +11,11 @@ import {
   LayoutDashboard,
   Shield,
   AlertCircle,
+  Bug,
 } from 'lucide-react';
 import { projectService } from '../../services/projectService';
 import { memberService } from '../../services/memberService';
+import { issueService } from '../../services/issueService';
 import { Project, ProjectMembership, ProjectRole } from '../../types/project';
 import { useAuth } from '../../hooks/useAuth';
 import { extractApiErrorMessage } from '../../utils/errors';
@@ -34,8 +36,9 @@ import { ConfirmDialog } from '../../components/common/ConfirmDialog';
 import { EditProjectModal } from './EditProjectModal';
 import { ProjectIssueSummary } from './ProjectIssueSummary';
 import { ProjectMembersSection } from './ProjectMembersSection';
+import { ProjectIssuesSection } from '../issues/ProjectIssuesSection';
 
-type ProjectTab = 'overview' | 'members';
+type ProjectTab = 'overview' | 'issues' | 'members';
 
 export const ProjectDetailPage: React.FC = () => {
   const { projectId } = useParams<{ projectId: string }>();
@@ -43,11 +46,14 @@ export const ProjectDetailPage: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const { user, refreshProfile } = useAuth();
 
-  const initialTab: ProjectTab = searchParams.get('tab') === 'members' ? 'members' : 'overview';
+  const paramTab = searchParams.get('tab');
+  const initialTab: ProjectTab =
+    paramTab === 'members' ? 'members' : paramTab === 'issues' ? 'issues' : 'overview';
   const [activeTab, setActiveTab] = useState<ProjectTab>(initialTab);
 
   const [project, setProject] = useState<Project | null>(null);
   const [members, setMembers] = useState<ProjectMembership[]>([]);
+  const [totalIssuesCount, setTotalIssuesCount] = useState<number>(0);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [membersError, setMembersError] = useState<string | null>(null);
@@ -59,9 +65,9 @@ export const ProjectDetailPage: React.FC = () => {
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
   useEffect(() => {
-    const paramTab = searchParams.get('tab');
-    if (paramTab === 'members' || paramTab === 'overview') {
-      setActiveTab(paramTab);
+    const tabParam = searchParams.get('tab');
+    if (tabParam === 'members' || tabParam === 'issues' || tabParam === 'overview') {
+      setActiveTab(tabParam);
     }
   }, [searchParams]);
 
@@ -77,12 +83,14 @@ export const ProjectDetailPage: React.FC = () => {
     setMembersError(null);
 
     try {
-      const [projectData, membersData] = await Promise.all([
+      const [projectData, membersData, issueCount] = await Promise.all([
         projectService.getProject(projectId),
         memberService.listMembers(projectId),
+        issueService.getIssueCount(projectId),
       ]);
       setProject(projectData);
       setMembers(membersData);
+      setTotalIssuesCount(issueCount);
     } catch (err: unknown) {
       setError(extractApiErrorMessage(err, 'Failed to load project details.'));
       setProject(null);
@@ -306,6 +314,24 @@ export const ProjectDetailPage: React.FC = () => {
         <button
           type="button"
           role="tab"
+          aria-selected={activeTab === 'issues'}
+          onClick={() => handleTabChange('issues')}
+          className={`inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap ${
+            activeTab === 'issues'
+              ? 'border-indigo-600 text-indigo-600'
+              : 'border-transparent text-slate-500 hover:text-slate-800 hover:border-slate-300'
+          }`}
+        >
+          <Bug className="w-4 h-4" />
+          <span>Issues</span>
+          <span className="px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[10px] font-bold">
+            {totalIssuesCount}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          role="tab"
           aria-selected={activeTab === 'members'}
           onClick={() => handleTabChange('members')}
           className={`inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap ${
@@ -325,7 +351,11 @@ export const ProjectDetailPage: React.FC = () => {
       {/* Tab Content */}
       {activeTab === 'overview' ? (
         <div className="space-y-6">
-          <ProjectIssueSummary projectId={project.id} projectKey={project.key} />
+          <ProjectIssueSummary
+            projectId={project.id}
+            projectKey={project.key}
+            onViewIssues={() => handleTabChange('issues')}
+          />
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
             {/* Your Role & Access Card */}
@@ -431,6 +461,21 @@ export const ProjectDetailPage: React.FC = () => {
             </Card>
           </div>
         </div>
+      ) : activeTab === 'issues' ? (
+        <ProjectIssuesSection
+          projectId={project.id}
+          projectKey={project.key}
+          members={members}
+          currentUserRole={currentUserRole}
+          onIssueCreated={async () => {
+            try {
+              const count = await issueService.getIssueCount(project.id);
+              setTotalIssuesCount(count);
+            } catch {
+              setTotalIssuesCount((prev) => prev + 1);
+            }
+          }}
+        />
       ) : (
         <ProjectMembersSection
           project={project}

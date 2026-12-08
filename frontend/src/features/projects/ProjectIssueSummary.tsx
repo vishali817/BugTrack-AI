@@ -18,6 +18,7 @@ import { ErrorAlert } from '../../components/common/ErrorAlert';
 export interface ProjectIssueSummaryProps {
   projectId: string;
   projectKey: string;
+  onViewIssues?: () => void;
 }
 
 interface IssueSummaryCounts {
@@ -32,6 +33,7 @@ interface IssueSummaryCounts {
 export const ProjectIssueSummary: React.FC<ProjectIssueSummaryProps> = ({
   projectId,
   projectKey,
+  onViewIssues,
 }) => {
   const [counts, setCounts] = useState<IssueSummaryCounts | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -119,22 +121,29 @@ export const ProjectIssueSummary: React.FC<ProjectIssueSummaryProps> = ({
 
   return (
     <Card>
-      <CardHeader className="flex flex-row items-start justify-between gap-4 pb-4">
+      <CardHeader className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 pb-4">
         <div>
           <CardTitle>Project Issue Summary ({projectKey})</CardTitle>
           <CardDescription>
             Live issue counts for this project computed from paginated backend endpoints.
           </CardDescription>
         </div>
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={fetchCounts}
-          disabled={isLoading}
-          leftIcon={<RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />}
-        >
-          Refresh
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={fetchCounts}
+            disabled={isLoading}
+            leftIcon={<RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />}
+          >
+            Refresh
+          </Button>
+          {onViewIssues && (
+            <Button variant="outline" size="sm" onClick={onViewIssues}>
+              Browse Issues
+            </Button>
+          )}
+        </div>
       </CardHeader>
 
       <CardContent>

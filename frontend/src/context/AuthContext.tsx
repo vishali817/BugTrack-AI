@@ -9,7 +9,7 @@
  * - Automatic CSRF cookie bootstrapping on mount.
  */
 
-import React, { createContext, useState, useEffect, useCallback, ReactNode } from 'react';
+import React, { createContext, useState, useEffect, useCallback, useRef, ReactNode } from 'react';
 import { User, LoginPayload, RegisterPayload, UserProfileUpdatePayload } from '../types/auth';
 import { authService } from '../services/authService';
 import { bootstrapCsrf } from '../services/api';
@@ -44,6 +44,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
+  const hasBootstrappedRef = useRef(false);
 
   const clearError = useCallback(() => {
     setError(null);
@@ -80,6 +81,15 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
    */
   useEffect(() => {
     const unsubscribe = onAuthFailure(handleAuthFailure);
+
+    // Guard against React StrictMode double-invoking boot refresh,
+    // which would collide with backend refresh token rotation + blacklisting.
+    if (hasBootstrappedRef.current) {
+      return () => {
+        unsubscribe();
+      };
+    }
+    hasBootstrappedRef.current = true;
 
     const initializeAuth = async () => {
       try {
