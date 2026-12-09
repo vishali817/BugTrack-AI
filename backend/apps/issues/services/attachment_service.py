@@ -9,12 +9,12 @@ so that a DB rollback never permanently deletes a file.
 import logging
 from django.conf import settings
 from django.db import transaction
-from django.core.exceptions import PermissionDenied, ValidationError
+from django.core.exceptions import ImproperlyConfigured, PermissionDenied, ValidationError
 
 from apps.common.storage import (
     AttachmentStorageService,
     LocalFileSystemStorageService,
-    R2S3StorageService,
+    SupabaseS3StorageService,
 )
 from apps.issues.models import Attachment, Issue
 from apps.issues.services.history_service import HistoryService
@@ -26,12 +26,16 @@ logger = logging.getLogger(__name__)
 def create_storage_backend() -> AttachmentStorageService:
     """
     Instantiate the configured attachment storage backend based on settings.
-    Defaults to LocalFileSystemStorageService unless ATTACHMENT_STORAGE_BACKEND == 'r2'.
+    Supports 'local' (default) and 'supabase_s3'.
     """
     backend = getattr(settings, 'ATTACHMENT_STORAGE_BACKEND', 'local').lower()
-    if backend == 'r2':
-        return R2S3StorageService()
-    return LocalFileSystemStorageService()
+    if backend == 'supabase_s3':
+        return SupabaseS3StorageService()
+    if backend == 'local':
+        return LocalFileSystemStorageService()
+    raise ImproperlyConfigured(
+        f"Unsupported ATTACHMENT_STORAGE_BACKEND '{backend}'. Expected 'local' or 'supabase_s3'."
+    )
 
 
 # Module-level singleton storage service; tests can patch '_storage' directly.

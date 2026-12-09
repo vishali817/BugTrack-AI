@@ -233,7 +233,7 @@ npm run build
 
 ---
 
-## 10. Production Deployment Guide ($0 Tier: Cloudflare Pages + Render + Neon + R2)
+## 10. Production Deployment Guide ($0 Tier: Cloudflare Pages + Render + Neon + Supabase Storage)
 
 BugTrack AI is configured for a **$0-cost production deployment** using same-origin API proxying so `HttpOnly`, `SameSite=Strict` JWT refresh cookies and CSRF protection remain strictly first-party:
 
@@ -246,7 +246,7 @@ Browser (https://<app>.pages.dev)
                                             ▼
                                       Render Web Service (Django + Gunicorn + WhiteNoise)
                                         ├── PostgreSQL ──▶ Neon Serverless PostgreSQL
-                                        └── Attachments ─▶ Cloudflare R2 Private Bucket (boto3 S3)
+                                        └── Attachments ─▶ Supabase Storage Private Bucket (S3-compatible boto3)
 ```
 
 ### A. Neon PostgreSQL Setup
@@ -254,10 +254,11 @@ Browser (https://<app>.pages.dev)
 2. Copy the pooled or direct PostgreSQL connection string (`postgres://...?sslmode=require`).
 3. Django keeps `CONN_MAX_AGE=60` and `CONN_HEALTH_CHECKS=True` so sleeping Neon compute instances reconnect automatically.
 
-### B. Cloudflare R2 Bucket Setup
-1. Create a **private** Cloudflare R2 bucket (do **not** enable public bucket access / `r2.dev`).
-2. Create an R2 API token with **Object Read & Write** permissions scoped to that bucket.
-3. Attachments are uploaded through Django with UUID object keys (`<project_id>/<uuid>.<ext>`) and streamed back only to authenticated project members via `AttachmentDownloadView`.
+### B. Supabase Storage Setup (S3-Compatible Private Bucket)
+1. Create a **private** Supabase Storage bucket named `bugtrack-ai-attachments` (keep **Public bucket** disabled).
+2. In Supabase Project Settings → Storage → S3 Access Keys, create an S3 Access Key ID and Secret Access Key, and note your S3 Endpoint URL (`https://<project_ref>.supabase.co/storage/v1/s3`) and S3 Region.
+3. Attachments are uploaded through Django with UUID object keys (`<project_id>/<uuid>.<ext>`), no public ACLs, and streamed back only to authenticated project members via `AttachmentDownloadView`.
+4. **Security note:** Supabase S3 credentials bypass Storage RLS, so all authorization and project-membership checks remain strictly enforced in Django.
 
 ### C. Render Backend Service (`backend/`)
 - **Root Directory:** `backend`
@@ -281,12 +282,12 @@ Browser (https://<app>.pages.dev)
   - `JWT_COOKIE_SAMESITE` (`Strict`)
   - `CSRF_COOKIE_SAMESITE` (`Lax`)
   - `DJANGO_SECURE_SSL_REDIRECT` (`True`)
-  - `ATTACHMENT_STORAGE_BACKEND` (`r2`)
-  - `R2_BUCKET_NAME`
-  - `R2_ENDPOINT_URL`
-  - `R2_ACCESS_KEY_ID`
-  - `R2_SECRET_ACCESS_KEY`
-  - `R2_REGION_NAME` (`auto`)
+  - `ATTACHMENT_STORAGE_BACKEND` (`supabase_s3`)
+  - `SUPABASE_S3_BUCKET_NAME` (`bugtrack-ai-attachments`)
+  - `SUPABASE_S3_ENDPOINT_URL` (`https://<project_ref>.supabase.co/storage/v1/s3`)
+  - `SUPABASE_S3_REGION` (e.g. `us-east-1`)
+  - `SUPABASE_S3_ACCESS_KEY_ID`
+  - `SUPABASE_S3_SECRET_ACCESS_KEY`
   - `GITHUB_ENCRYPTION_KEY` (generated Fernet key)
   - `PYTHON_VERSION` (`3.10.11`)
 
@@ -306,5 +307,5 @@ Browser (https://<app>.pages.dev)
 - **Render Free Web Service:** Spins down after 15 minutes of inactivity (~30–50s cold start on first wake-up) and provides 512 MB RAM (keep `--workers 2` or `--workers 1` if memory headroom is tight with `scikit-learn`/`numpy`).
 - **Neon Free Tier:** Compute auto-suspends after ~5 minutes of inactivity (~0.5–2s wake-up query latency).
 - **Cloudflare Pages Functions:** 100,000 requests/day on the free plan (`_routes.json` limits invocations to `/api/*` API traffic only).
-- **Cloudflare R2 Free Tier:** 10 GB storage/month, 1M Class A ops, 10M Class B ops, and zero egress fees when streamed through Render.
+- **Supabase Free Tier:** 1 GB file storage and 2 GB/month cached/uncached egress; project databases pause after 7 days of inactivity unless active.
 

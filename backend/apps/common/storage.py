@@ -3,7 +3,7 @@ Attachment Storage Abstraction for BugTrack AI.
 
 Supports:
 - LocalFileSystemStorageService (development & isolated tests)
-- R2S3StorageService (Cloudflare R2 S3-compatible private bucket storage)
+- SupabaseS3StorageService (Supabase Storage S3-compatible private bucket)
 """
 
 from abc import ABC, abstractmethod
@@ -180,46 +180,69 @@ class LocalFileSystemStorageService(AttachmentStorageService):
         return False
 
 
-class R2S3StorageService(AttachmentStorageService):
+class SupabaseS3StorageService(AttachmentStorageService):
     """
-    S3-compatible private object storage for Cloudflare R2.
-    Stores objects privately using UUID-based keys and streams downloads
-    through authenticated backend endpoints.
+    S3-compatible private object storage adapter for Supabase Storage.
+
+    Uses boto3 configured with SigV4 and path-style addressing, storing
+    objects privately under UUID-based keys. Because Supabase S3 credentials
+    bypass Storage RLS, all authorization checks remain enforced by Django.
     """
 
     def __init__(
         self,
         bucket_name: str = None,
         endpoint_url: str = None,
+        region_name: str = None,
         access_key_id: str = None,
         secret_access_key: str = None,
-        region_name: str = None,
         client=None,
     ):
-        self.bucket_name = bucket_name or getattr(settings, 'R2_BUCKET_NAME', '')
-        self.endpoint_url = endpoint_url or getattr(settings, 'R2_ENDPOINT_URL', '')
-        self.access_key_id = access_key_id or getattr(settings, 'R2_ACCESS_KEY_ID', '')
-        self.secret_access_key = secret_access_key or getattr(settings, 'R2_SECRET_ACCESS_KEY', '')
-        self.region_name = region_name or getattr(settings, 'R2_REGION_NAME', 'auto')
+        self.bucket_name = (
+            bucket_name
+            if bucket_name is not None
+            else getattr(settings, 'SUPABASE_S3_BUCKET_NAME', '')
+        )
+        self.endpoint_url = (
+            endpoint_url
+            if endpoint_url is not None
+            else getattr(settings, 'SUPABASE_S3_ENDPOINT_URL', '')
+        )
+        self.region_name = (
+            region_name
+            if region_name is not None
+            else getattr(settings, 'SUPABASE_S3_REGION', '')
+        )
+        self.access_key_id = (
+            access_key_id
+            if access_key_id is not None
+            else getattr(settings, 'SUPABASE_S3_ACCESS_KEY_ID', '')
+        )
+        self.secret_access_key = (
+            secret_access_key
+            if secret_access_key is not None
+            else getattr(settings, 'SUPABASE_S3_SECRET_ACCESS_KEY', '')
+        )
 
         if client is not None:
             if not self.bucket_name:
-                raise ImproperlyConfigured("R2_BUCKET_NAME must be configured.")
+                raise ImproperlyConfigured("SUPABASE_S3_BUCKET_NAME must be configured.")
             self.client = client
         else:
             missing = [
                 name
                 for name, val in (
-                    ('R2_BUCKET_NAME', self.bucket_name),
-                    ('R2_ENDPOINT_URL', self.endpoint_url),
-                    ('R2_ACCESS_KEY_ID', self.access_key_id),
-                    ('R2_SECRET_ACCESS_KEY', self.secret_access_key),
+                    ('SUPABASE_S3_BUCKET_NAME', self.bucket_name),
+                    ('SUPABASE_S3_ENDPOINT_URL', self.endpoint_url),
+                    ('SUPABASE_S3_REGION', self.region_name),
+                    ('SUPABASE_S3_ACCESS_KEY_ID', self.access_key_id),
+                    ('SUPABASE_S3_SECRET_ACCESS_KEY', self.secret_access_key),
                 )
                 if not val
             ]
             if missing:
                 raise ImproperlyConfigured(
-                    f"Missing required Cloudflare R2 configuration: {', '.join(missing)}"
+                    f"Missing required Supabase S3 storage configuration: {', '.join(missing)}"
                 )
 
             import boto3
@@ -228,18 +251,26 @@ class R2S3StorageService(AttachmentStorageService):
             self.client = boto3.client(
                 's3',
                 endpoint_url=self.endpoint_url,
+                region_name=self.region_name,
                 aws_access_key_id=self.access_key_id,
                 aws_secret_access_key=self.secret_access_key,
-                region_name=self.region_name,
-                config=Config(signature_version='s3v4'),
+                config=Config(
+                    signature_version='s3v4',
+                    s3={'addressing_style': 'path'},
+                ),
             )
 
     @staticmethod
     def _normalize_key(relative_path: str) -> str:
-        """Sanitize object keys and reject traversal segments."""
-        cleaned = (relative_path or '').replace('\\', '/').lstrip('/')
+        """Validate object keys and strictly reject path-traversal or absolute paths."""
+        raw = (relative_path or '').strip()
+        if not raw or raw.startswith('/') or raw.startswith('\\'):
+            raise FileNotFoundError("Invalid attachment object key.")
+        cleaned = raw.replace('\\', '/')
+        if '..' in cleaned.split('/'):
+            raise FileNotFoundError("Invalid attachment object key.")
         normalized = posixpath.normpath(cleaned)
-        if not cleaned or normalized == '.' or normalized.startswith('..'):
+        if normalized in ('', '.') or normalized.startswith('..'):
             raise FileNotFoundError("Invalid attachment object key.")
         return normalized
 
@@ -272,7 +303,6 @@ class R2S3StorageService(AttachmentStorageService):
             response = self.client.get_object(Bucket=self.bucket_name, Key=object_key)
             return response['Body']
         except Exception as exc:
-            error_code = ''
             resp = getattr(exc, 'response', None)
             if isinstance(resp, dict):
                 error_code = str(resp.get('Error', {}).get('Code', ''))
@@ -291,5 +321,5 @@ class R2S3StorageService(AttachmentStorageService):
         except FileNotFoundError:
             return False
         except Exception as exc:
-            logger.warning("Failed to delete R2 attachment %r: %s", relative_path, exc)
+            logger.warning("Failed to delete Supabase S3 attachment %r: %s", relative_path, exc)
             return False

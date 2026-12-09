@@ -1,5 +1,5 @@
 """
-Production settings for BugTrack AI (Render + Neon + Cloudflare Pages / R2).
+Production settings for BugTrack AI (Render + Neon + Cloudflare Pages + Supabase Storage).
 """
 
 import os

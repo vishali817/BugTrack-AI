@@ -130,12 +130,12 @@ PROTECTED_ATTACHMENTS_ROOT = Path(
     env('PROTECTED_ATTACHMENTS_ROOT', default=str(MEDIA_ROOT / 'protected_attachments'))
 )
 
-# Cloudflare R2 (S3-Compatible) Attachment Storage Configuration
-R2_ACCESS_KEY_ID = env('R2_ACCESS_KEY_ID', default='')
-R2_SECRET_ACCESS_KEY = env('R2_SECRET_ACCESS_KEY', default='')
-R2_BUCKET_NAME = env('R2_BUCKET_NAME', default='')
-R2_ENDPOINT_URL = env('R2_ENDPOINT_URL', default='')
-R2_REGION_NAME = env('R2_REGION_NAME', default='auto')
+# Supabase Storage (S3-Compatible) Attachment Storage Configuration
+SUPABASE_S3_ENDPOINT_URL = env('SUPABASE_S3_ENDPOINT_URL', default='')
+SUPABASE_S3_REGION = env('SUPABASE_S3_REGION', default='')
+SUPABASE_S3_ACCESS_KEY_ID = env('SUPABASE_S3_ACCESS_KEY_ID', default='')
+SUPABASE_S3_SECRET_ACCESS_KEY = env('SUPABASE_S3_SECRET_ACCESS_KEY', default='')
+SUPABASE_S3_BUCKET_NAME = env('SUPABASE_S3_BUCKET_NAME', default='bugtrack-ai-attachments')
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
