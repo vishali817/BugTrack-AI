@@ -5,14 +5,18 @@ and token blacklisting on logout.
 """
 
 from django.conf import settings
+from django.contrib.auth import get_user_model
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.utils.decorators import method_decorator
 from rest_framework import status, permissions
+from rest_framework.exceptions import AuthenticationFailed
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.exceptions import TokenError, InvalidToken
 from rest_framework_simplejwt.serializers import TokenRefreshSerializer
+
+User = get_user_model()
 
 from apps.users.serializers import (
     UserRegistrationSerializer,
@@ -115,9 +119,14 @@ class CookieTokenRefreshView(APIView):
         try:
             refresh_serializer = TokenRefreshSerializer(data={'refresh': raw_refresh})
             refresh_serializer.is_valid(raise_exception=True)
-        except (TokenError, InvalidToken) as exc:
+        except (TokenError, InvalidToken, AuthenticationFailed, User.DoesNotExist):
             response = Response(
-                {'error': {'code': 'INVALID_REFRESH_TOKEN', 'message': str(exc)}},
+                {
+                    'error': {
+                        'code': 'INVALID_REFRESH_TOKEN',
+                        'message': 'Refresh token is invalid, expired, or account is no longer active.',
+                    }
+                },
                 status=status.HTTP_401_UNAUTHORIZED
             )
             clear_refresh_cookie(response)

@@ -204,3 +204,42 @@ class TestAuthenticationAPI:
         assert response.data['last_name'] == "Smith"
         assert response.data['full_name'] == "Janet Smith"
         assert response.data['avatar_url'] == "https://example.com/avatar.png"
+
+    def test_token_refresh_deleted_user_returns_401_and_clears_cookie(self, client):
+        """Verify stale refresh cookie for a deleted user returns 401 (never 500) and clears cookie."""
+        ephemeral_user = User.objects.create_user(
+            email="ephemeral@example.com",
+            username="ephemeral",
+            password="StrongPassword123!",
+        )
+        refresh = RefreshToken.for_user(ephemeral_user)
+        ephemeral_user.delete()
+
+        client.cookies[settings.JWT_COOKIE_NAME] = str(refresh)
+        response = client.post(reverse('users:token_refresh'))
+
+        assert response.status_code == status.HTTP_401_UNAUTHORIZED
+        assert response.data['error']['code'] == 'INVALID_REFRESH_TOKEN'
+        assert response.cookies[settings.JWT_COOKIE_NAME].value == ''
+
+    def test_token_refresh_inactive_user_returns_401_and_clears_cookie(self, client, test_user):
+        """Verify refresh cookie for a deactivated user returns 401 and clears cookie."""
+        refresh = RefreshToken.for_user(test_user)
+        test_user.is_active = False
+        test_user.save()
+
+        client.cookies[settings.JWT_COOKIE_NAME] = str(refresh)
+        response = client.post(reverse('users:token_refresh'))
+
+        assert response.status_code == status.HTTP_401_UNAUTHORIZED
+        assert response.data['error']['code'] == 'INVALID_REFRESH_TOKEN'
+        assert response.cookies[settings.JWT_COOKIE_NAME].value == ''
+
+    def test_token_refresh_malformed_cookie_returns_401_and_clears_cookie(self, client):
+        """Verify malformed refresh token returns 401 and clears cookie."""
+        client.cookies[settings.JWT_COOKIE_NAME] = "not-a-valid-jwt-token"
+        response = client.post(reverse('users:token_refresh'))
+
+        assert response.status_code == status.HTTP_401_UNAUTHORIZED
+        assert response.data['error']['code'] == 'INVALID_REFRESH_TOKEN'
+        assert response.cookies[settings.JWT_COOKIE_NAME].value == ''

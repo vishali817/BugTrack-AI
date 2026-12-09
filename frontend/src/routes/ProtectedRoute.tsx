@@ -20,8 +20,8 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children }) => {
 
   if (isLoading) {
     return (
-      <div className="min-h-screen bg-slate-950 flex flex-col items-center justify-center p-4">
-        <Loader2 className="w-8 h-8 text-indigo-500 animate-spin mb-3" />
+      <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center p-4">
+        <Loader2 className="w-8 h-8 text-indigo-600 animate-spin mb-3" />
         <p className="text-xs uppercase tracking-widest text-slate-500 font-medium">
           Verifying session...
         </p>
