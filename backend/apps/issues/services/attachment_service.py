@@ -7,24 +7,41 @@ so that a DB rollback never permanently deletes a file.
 """
 
 import logging
+from django.conf import settings
 from django.db import transaction
 from django.core.exceptions import PermissionDenied, ValidationError
 
-from apps.common.storage import LocalFileSystemStorageService
+from apps.common.storage import (
+    AttachmentStorageService,
+    LocalFileSystemStorageService,
+    R2S3StorageService,
+)
 from apps.issues.models import Attachment, Issue
 from apps.issues.services.history_service import HistoryService
 from apps.projects.models import ProjectMembership, ProjectRole
 
 logger = logging.getLogger(__name__)
 
-# Module-level singleton storage service using the default configured root.
-_storage = LocalFileSystemStorageService()
 
-
-def _get_storage() -> LocalFileSystemStorageService:
+def create_storage_backend() -> AttachmentStorageService:
     """
-    Return the module-level storage instance. Tests can replace this by
-    patching 'apps.issues.services.attachment_service._storage'.
+    Instantiate the configured attachment storage backend based on settings.
+    Defaults to LocalFileSystemStorageService unless ATTACHMENT_STORAGE_BACKEND == 'r2'.
+    """
+    backend = getattr(settings, 'ATTACHMENT_STORAGE_BACKEND', 'local').lower()
+    if backend == 'r2':
+        return R2S3StorageService()
+    return LocalFileSystemStorageService()
+
+
+# Module-level singleton storage service; tests can patch '_storage' directly.
+_storage: AttachmentStorageService = create_storage_backend()
+
+
+def _get_storage() -> AttachmentStorageService:
+    """
+    Return the active attachment storage backend instance.
+    Tests can replace this by patching 'apps.issues.services.attachment_service._storage'.
     """
     return _storage
 
@@ -160,7 +177,7 @@ class AttachmentService:
         return count
 
 
-def _safe_delete(storage: LocalFileSystemStorageService, path: str) -> bool:
+def _safe_delete(storage: AttachmentStorageService, path: str) -> bool:
     """
     Best-effort physical file deletion. Logs errors but never raises.
 

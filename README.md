@@ -229,4 +229,82 @@ npm run build
 - **Adding Members Requires Existing Accounts:** Adding a team member looks up an already-registered BugTrack AI user by email; email invitations for unregistered users are not implemented.
 - **Issue Key Ordering:** Sorting by `issue_key` uses database string ordering on `CharField` (e.g., `CORE-1`, `CORE-10`, `CORE-2`).
 - **Frontend Linting & Unit Runner:** `frontend/package.json` defines a `lint` script requiring `eslint`, which is not installed in `devDependencies`; Vitest/React Testing Library are not installed. Type checking and unused-symbol enforcement run via `tsc -b`.
-- **Production Deployment Notes:** `config.settings.production` sets `DEBUG = False`, `JWT_COOKIE_SECURE = True`, `CSRF_COOKIE_SECURE = True`, `SESSION_COOKIE_SECURE = True`, and HSTS, requiring HTTPS termination and non-default `DJANGO_SECRET_KEY` / `DJANGO_ALLOWED_HOSTS` values in production.
+- **Production Deployment Notes:** `config.settings.production` enforces `DEBUG = False`, `SECURE_PROXY_SSL_HEADER`, `JWT_COOKIE_SECURE = True`, `CSRF_COOKIE_SECURE = True`, `SESSION_COOKIE_SECURE = True`, and HSTS, requiring non-default `DJANGO_SECRET_KEY` and `DJANGO_ALLOWED_HOSTS` values.
+
+---
+
+## 10. Production Deployment Guide ($0 Tier: Cloudflare Pages + Render + Neon + R2)
+
+BugTrack AI is configured for a **$0-cost production deployment** using same-origin API proxying so `HttpOnly`, `SameSite=Strict` JWT refresh cookies and CSRF protection remain strictly first-party:
+
+```text
+Browser (https://<app>.pages.dev)
+  ├── Static SPA assets & routes ──▶ Cloudflare Pages (dist/ + _routes.json SPA fallback)
+  └── /api/* requests (same-origin) ─▶ Cloudflare Pages Function (functions/api/[[path]].ts)
+                                            │ forwards Origin, Cookie, X-CSRFToken, Bearer JWT,
+                                            │ multipart uploads, and multi-Set-Cookie headers
+                                            ▼
+                                      Render Web Service (Django + Gunicorn + WhiteNoise)
+                                        ├── PostgreSQL ──▶ Neon Serverless PostgreSQL
+                                        └── Attachments ─▶ Cloudflare R2 Private Bucket (boto3 S3)
+```
+
+### A. Neon PostgreSQL Setup
+1. Create a free Neon project and database (e.g., `bugtrack_db`).
+2. Copy the pooled or direct PostgreSQL connection string (`postgres://...?sslmode=require`).
+3. Django keeps `CONN_MAX_AGE=60` and `CONN_HEALTH_CHECKS=True` so sleeping Neon compute instances reconnect automatically.
+
+### B. Cloudflare R2 Bucket Setup
+1. Create a **private** Cloudflare R2 bucket (do **not** enable public bucket access / `r2.dev`).
+2. Create an R2 API token with **Object Read & Write** permissions scoped to that bucket.
+3. Attachments are uploaded through Django with UUID object keys (`<project_id>/<uuid>.<ext>`) and streamed back only to authenticated project members via `AttachmentDownloadView`.
+
+### C. Render Backend Service (`backend/`)
+- **Root Directory:** `backend`
+- **Python Version:** Set `PYTHON_VERSION=3.10.11` (or `3.11.x`)
+- **Build Command:**
+  ```bash
+  pip install -r requirements.txt && python manage.py collectstatic --noinput && python manage.py migrate --noinput
+  ```
+- **Start Command:**
+  ```bash
+  gunicorn config.wsgi:application --bind 0.0.0.0:$PORT --workers 2 --timeout 60
+  ```
+- **Required Render Environment Variables (Names Only):**
+  - `DJANGO_SETTINGS_MODULE` (`config.settings.production`)
+  - `DJANGO_SECRET_KEY` (strong random key)
+  - `DJANGO_DEBUG` (`False`)
+  - `DJANGO_ALLOWED_HOSTS` (e.g. `<your-service>.onrender.com`)
+  - `DATABASE_URL` (Neon PostgreSQL connection URL)
+  - `CORS_ALLOWED_ORIGINS` (`https://<your-app>.pages.dev`)
+  - `CSRF_TRUSTED_ORIGINS` (`https://<your-app>.pages.dev`)
+  - `JWT_COOKIE_SAMESITE` (`Strict`)
+  - `CSRF_COOKIE_SAMESITE` (`Lax`)
+  - `DJANGO_SECURE_SSL_REDIRECT` (`True`)
+  - `ATTACHMENT_STORAGE_BACKEND` (`r2`)
+  - `R2_BUCKET_NAME`
+  - `R2_ENDPOINT_URL`
+  - `R2_ACCESS_KEY_ID`
+  - `R2_SECRET_ACCESS_KEY`
+  - `R2_REGION_NAME` (`auto`)
+  - `GITHUB_ENCRYPTION_KEY` (generated Fernet key)
+  - `PYTHON_VERSION` (`3.10.11`)
+
+### D. Cloudflare Pages Frontend + Functions Proxy (`frontend/`)
+- **Root Directory:** `frontend`
+- **Framework Preset:** `Vite`
+- **Build Command:** `npm run build`
+- **Build Output Directory:** `dist`
+- **Pages Environment Variables (Names Only):**
+  - `VITE_API_BASE_URL` = `/api/v1` (keeps browser calls same-origin)
+  - `BACKEND_ORIGIN` = `https://<your-service>.onrender.com` (read server-side by `functions/api/[[path]].ts`; no trailing slash)
+  - `NODE_VERSION` = `20` (or `22` / `24`)
+- **Routing Behavior:**
+  - `frontend/public/_routes.json` restricts Functions execution strictly to `/api/*`, preserving static asset delivery and SPA fallback (`index.html`) without wasting Functions quota.
+
+### E. Free-Tier Limitations
+- **Render Free Web Service:** Spins down after 15 minutes of inactivity (~30–50s cold start on first wake-up) and provides 512 MB RAM (keep `--workers 2` or `--workers 1` if memory headroom is tight with `scikit-learn`/`numpy`).
+- **Neon Free Tier:** Compute auto-suspends after ~5 minutes of inactivity (~0.5–2s wake-up query latency).
+- **Cloudflare Pages Functions:** 100,000 requests/day on the free plan (`_routes.json` limits invocations to `/api/*` API traffic only).
+- **Cloudflare R2 Free Tier:** 10 GB storage/month, 1M Class A ops, 10M Class B ops, and zero egress fees when streamed through Render.
+

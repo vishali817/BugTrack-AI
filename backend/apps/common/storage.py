@@ -1,13 +1,21 @@
 """
 Attachment Storage Abstraction for BugTrack AI.
+
+Supports:
+- LocalFileSystemStorageService (development & isolated tests)
+- R2S3StorageService (Cloudflare R2 S3-compatible private bucket storage)
 """
 
 from abc import ABC, abstractmethod
+import logging
 import os
+import posixpath
 import uuid
 from django.conf import settings
+from django.core.exceptions import ImproperlyConfigured, ValidationError
 from django.core.files.uploadedfile import UploadedFile
-from django.core.exceptions import ValidationError
+
+logger = logging.getLogger(__name__)
 
 ALLOWED_MIME_TYPES = {
     'image/png': ('.png',),
@@ -32,36 +40,13 @@ DANGEROUS_EXECUTABLE_SIGNATURES = (
 
 
 class AttachmentStorageService(ABC):
-    """Abstract interface for storing and retrieving issue attachments."""
-
-    @abstractmethod
-    def save(self, file: UploadedFile, subfolder: str) -> str:
-        """Persists file securely, returning the relative storage path/key."""
-        pass
-
-    @abstractmethod
-    def retrieve_path(self, relative_path: str) -> str:
-        """Returns the absolute file path for authorized streaming."""
-        pass
-
-    @abstractmethod
-    def delete(self, relative_path: str) -> bool:
-        """Removes the file from storage."""
-        pass
-
-
-class LocalFileSystemStorageService(AttachmentStorageService):
-    """Protected local filesystem storage implementation."""
-
-    def __init__(self, base_root: str = None):
-        self.base_root = base_root or str(settings.PROTECTED_ATTACHMENTS_ROOT)
-        os.makedirs(self.base_root, exist_ok=True)
+    """Abstract interface for storing, streaming, and deleting issue attachments."""
 
     def validate_file(self, file: UploadedFile):
         """
-        Comprehensive file validation:
+        Comprehensive file validation shared across all storage backends:
           1. File existence and non-empty filename.
-          2. Size limit enforcement (max 10MB).
+          2. Size limit enforcement (max 10 MB, non-zero).
           3. MIME type whitelist check.
           4. Extension matching the claimed MIME type.
           5. Strict rejection of executable headers (even if renamed to an allowed extension).
@@ -69,6 +54,9 @@ class LocalFileSystemStorageService(AttachmentStorageService):
         """
         if not file.name:
             raise ValidationError("Attachment must have a valid filename.")
+
+        if file.size <= 0:
+            raise ValidationError("Empty files (0 bytes) cannot be attached.")
 
         if file.size > MAX_FILE_SIZE_BYTES:
             raise ValidationError(
@@ -129,6 +117,29 @@ class LocalFileSystemStorageService(AttachmentStorageService):
                 except Exception:
                     raise ValidationError("File content is not valid text encoding.")
 
+    @abstractmethod
+    def save(self, file: UploadedFile, subfolder: str = "") -> str:
+        """Persist file securely, returning the relative storage path/key."""
+        pass
+
+    @abstractmethod
+    def open_file(self, relative_path: str):
+        """Return a binary file-like stream for authorized download."""
+        pass
+
+    @abstractmethod
+    def delete(self, relative_path: str) -> bool:
+        """Remove the file from storage."""
+        pass
+
+
+class LocalFileSystemStorageService(AttachmentStorageService):
+    """Protected local filesystem storage implementation."""
+
+    def __init__(self, base_root: str = None):
+        self.base_root = base_root or str(settings.PROTECTED_ATTACHMENTS_ROOT)
+        os.makedirs(self.base_root, exist_ok=True)
+
     def save(self, file: UploadedFile, subfolder: str = "") -> str:
         self.validate_file(file)
 
@@ -155,6 +166,9 @@ class LocalFileSystemStorageService(AttachmentStorageService):
             raise FileNotFoundError("Requested attachment file not found.")
         return real_target
 
+    def open_file(self, relative_path: str):
+        return open(self.retrieve_path(relative_path), 'rb')
+
     def delete(self, relative_path: str) -> bool:
         try:
             full_path = self.retrieve_path(relative_path)
@@ -164,3 +178,118 @@ class LocalFileSystemStorageService(AttachmentStorageService):
         except FileNotFoundError:
             pass
         return False
+
+
+class R2S3StorageService(AttachmentStorageService):
+    """
+    S3-compatible private object storage for Cloudflare R2.
+    Stores objects privately using UUID-based keys and streams downloads
+    through authenticated backend endpoints.
+    """
+
+    def __init__(
+        self,
+        bucket_name: str = None,
+        endpoint_url: str = None,
+        access_key_id: str = None,
+        secret_access_key: str = None,
+        region_name: str = None,
+        client=None,
+    ):
+        self.bucket_name = bucket_name or getattr(settings, 'R2_BUCKET_NAME', '')
+        self.endpoint_url = endpoint_url or getattr(settings, 'R2_ENDPOINT_URL', '')
+        self.access_key_id = access_key_id or getattr(settings, 'R2_ACCESS_KEY_ID', '')
+        self.secret_access_key = secret_access_key or getattr(settings, 'R2_SECRET_ACCESS_KEY', '')
+        self.region_name = region_name or getattr(settings, 'R2_REGION_NAME', 'auto')
+
+        if client is not None:
+            if not self.bucket_name:
+                raise ImproperlyConfigured("R2_BUCKET_NAME must be configured.")
+            self.client = client
+        else:
+            missing = [
+                name
+                for name, val in (
+                    ('R2_BUCKET_NAME', self.bucket_name),
+                    ('R2_ENDPOINT_URL', self.endpoint_url),
+                    ('R2_ACCESS_KEY_ID', self.access_key_id),
+                    ('R2_SECRET_ACCESS_KEY', self.secret_access_key),
+                )
+                if not val
+            ]
+            if missing:
+                raise ImproperlyConfigured(
+                    f"Missing required Cloudflare R2 configuration: {', '.join(missing)}"
+                )
+
+            import boto3
+            from botocore.config import Config
+
+            self.client = boto3.client(
+                's3',
+                endpoint_url=self.endpoint_url,
+                aws_access_key_id=self.access_key_id,
+                aws_secret_access_key=self.secret_access_key,
+                region_name=self.region_name,
+                config=Config(signature_version='s3v4'),
+            )
+
+    @staticmethod
+    def _normalize_key(relative_path: str) -> str:
+        """Sanitize object keys and reject traversal segments."""
+        cleaned = (relative_path or '').replace('\\', '/').lstrip('/')
+        normalized = posixpath.normpath(cleaned)
+        if not cleaned or normalized == '.' or normalized.startswith('..'):
+            raise FileNotFoundError("Invalid attachment object key.")
+        return normalized
+
+    def save(self, file: UploadedFile, subfolder: str = "") -> str:
+        self.validate_file(file)
+
+        ext = os.path.splitext(file.name)[1].lower()
+        unique_name = f"{uuid.uuid4().hex}{ext}"
+        safe_subfolder = subfolder.replace('\\', '/').strip('/')
+        object_key = f"{safe_subfolder}/{unique_name}" if safe_subfolder else unique_name
+        object_key = self._normalize_key(object_key)
+
+        content_type = getattr(file, 'content_type', None) or 'application/octet-stream'
+        file.seek(0)
+        try:
+            self.client.put_object(
+                Bucket=self.bucket_name,
+                Key=object_key,
+                Body=file.read(),
+                ContentType=content_type,
+            )
+        finally:
+            file.seek(0)
+
+        return object_key
+
+    def open_file(self, relative_path: str):
+        object_key = self._normalize_key(relative_path)
+        try:
+            response = self.client.get_object(Bucket=self.bucket_name, Key=object_key)
+            return response['Body']
+        except Exception as exc:
+            error_code = ''
+            resp = getattr(exc, 'response', None)
+            if isinstance(resp, dict):
+                error_code = str(resp.get('Error', {}).get('Code', ''))
+                http_status = resp.get('ResponseMetadata', {}).get('HTTPStatusCode')
+                if http_status == 404 or error_code in ('NoSuchKey', 'NotFound', '404'):
+                    raise FileNotFoundError("Requested attachment file not found.") from exc
+            if isinstance(exc, FileNotFoundError):
+                raise
+            raise
+
+    def delete(self, relative_path: str) -> bool:
+        try:
+            object_key = self._normalize_key(relative_path)
+            self.client.delete_object(Bucket=self.bucket_name, Key=object_key)
+            return True
+        except FileNotFoundError:
+            return False
+        except Exception as exc:
+            logger.warning("Failed to delete R2 attachment %r: %s", relative_path, exc)
+            return False

@@ -40,7 +40,8 @@ ENV/
 env.bak/
 venv.bak/
 
-# Django Media & SQLite local fallbacks
+# Django Media, Staticfiles & SQLite local fallbacks
+staticfiles/
 media/
 protected_attachments/
 *.sqlite3

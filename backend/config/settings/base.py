@@ -53,6 +53,7 @@ INSTALLED_APPS = DJANGO_APPS + THIRD_PARTY_APPS + LOCAL_APPS
 MIDDLEWARE = [
     'corsheaders.middleware.CorsMiddleware',
     'django.middleware.security.SecurityMiddleware',
+    'whitenoise.middleware.WhiteNoiseMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
@@ -89,6 +90,8 @@ DATABASES = {
         default='postgres://bugtrack_user:bugtrack_secret_pass@localhost:5432/bugtrack_db'
     )
 }
+DATABASES['default']['CONN_MAX_AGE'] = env.int('DB_CONN_MAX_AGE', default=60)
+DATABASES['default']['CONN_HEALTH_CHECKS'] = True
 
 # Explicit test database — pytest-django will use this name when creating/reusing
 # the test DB. The user must run `ALTER ROLE bugtrack_user CREATEDB;` once as
@@ -122,7 +125,17 @@ STATIC_ROOT = BASE_DIR / 'staticfiles'
 # Protected Media Files (Attachments)
 MEDIA_URL = '/media/'
 MEDIA_ROOT = BASE_DIR / 'media'
-PROTECTED_ATTACHMENTS_ROOT = MEDIA_ROOT / 'protected_attachments'
+ATTACHMENT_STORAGE_BACKEND = env('ATTACHMENT_STORAGE_BACKEND', default='local').lower()
+PROTECTED_ATTACHMENTS_ROOT = Path(
+    env('PROTECTED_ATTACHMENTS_ROOT', default=str(MEDIA_ROOT / 'protected_attachments'))
+)
+
+# Cloudflare R2 (S3-Compatible) Attachment Storage Configuration
+R2_ACCESS_KEY_ID = env('R2_ACCESS_KEY_ID', default='')
+R2_SECRET_ACCESS_KEY = env('R2_SECRET_ACCESS_KEY', default='')
+R2_BUCKET_NAME = env('R2_BUCKET_NAME', default='')
+R2_ENDPOINT_URL = env('R2_ENDPOINT_URL', default='')
+R2_REGION_NAME = env('R2_REGION_NAME', default='auto')
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
@@ -160,7 +173,8 @@ SIMPLE_JWT = {
 JWT_COOKIE_NAME = 'refresh_token'
 JWT_COOKIE_SECURE = not DEBUG  # True in production (HTTPS)
 JWT_COOKIE_HTTPONLY = True
-JWT_COOKIE_SAMESITE = 'Strict'
+JWT_COOKIE_SAMESITE = env('JWT_COOKIE_SAMESITE', default='Strict')
+JWT_COOKIE_DOMAIN = env('JWT_COOKIE_DOMAIN', default=None) or None
 JWT_COOKIE_PATH = '/api/v1/auth/'
 
 # CORS & CSRF Settings
@@ -175,7 +189,8 @@ CSRF_TRUSTED_ORIGINS = env.list(
     default=['http://localhost:5173', 'http://127.0.0.1:5173']
 )
 CSRF_COOKIE_HTTPONLY = False  # Allows Axios to read csrftoken cookie to set X-CSRFToken header
-CSRF_COOKIE_SAMESITE = 'Lax'
+CSRF_COOKIE_SAMESITE = env('CSRF_COOKIE_SAMESITE', default='Lax')
+CSRF_COOKIE_DOMAIN = env('CSRF_COOKIE_DOMAIN', default=None) or None
 CSRF_COOKIE_SECURE = not DEBUG
 
 # GitHub Integration Encryption Key

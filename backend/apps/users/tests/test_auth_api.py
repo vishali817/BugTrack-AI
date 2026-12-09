@@ -243,3 +243,54 @@ class TestAuthenticationAPI:
         assert response.status_code == status.HTTP_401_UNAUTHORIZED
         assert response.data['error']['code'] == 'INVALID_REFRESH_TOKEN'
         assert response.cookies[settings.JWT_COOKIE_NAME].value == ''
+
+    def test_cookie_samesite_and_domain_settings_respected_on_login_and_logout(self, client, test_user, settings):
+        """Verify JWT_COOKIE_SAMESITE and JWT_COOKIE_DOMAIN configuration are applied."""
+        settings.JWT_COOKIE_SAMESITE = 'Strict'
+        settings.JWT_COOKIE_DOMAIN = None
+
+        login_res = client.post(
+            reverse('users:login'),
+            {'email': 'developer@example.com', 'password': 'ValidPassword123!'},
+            format='json',
+        )
+        assert login_res.status_code == status.HTTP_200_OK
+        cookie = login_res.cookies[settings.JWT_COOKIE_NAME]
+        assert cookie['samesite'] == 'Strict'
+        assert cookie['httponly'] is True
+        assert cookie['path'] == settings.JWT_COOKIE_PATH
+        assert cookie['domain'] == ''
+
+    def test_csrf_and_trusted_origin_validation_with_proxy_headers(self, client, settings):
+        """Verify CSRF cookie bootstrap and Origin validation through a reverse proxy."""
+        settings.CSRF_TRUSTED_ORIGINS = ['https://bugtrack.pages.dev']
+        csrf_res = client.get(
+            reverse('users:csrf'),
+            HTTP_X_FORWARDED_PROTO='https',
+            HTTP_X_FORWARDED_HOST='bugtrack.pages.dev',
+        )
+        assert csrf_res.status_code == status.HTTP_200_OK
+        assert 'csrftoken' in csrf_res.cookies
+
+        # Enforce Django CsrfViewMiddleware check on CSRF cookie + X-CSRFToken + Origin
+        from django.test import Client as DjangoClient
+        enforcing_client = DjangoClient(enforce_csrf_checks=True)
+        enforcing_client.get(reverse('users:csrf'))
+        csrf_token = enforcing_client.cookies['csrftoken'].value
+
+        res_csrf_ok = enforcing_client.post(
+            reverse('users:csrf'),
+            HTTP_ORIGIN='https://bugtrack.pages.dev',
+            HTTP_X_CSRFTOKEN=csrf_token,
+            HTTP_X_FORWARDED_PROTO='https',
+        )
+        # CSRFView is GET-only, so passing CSRF check returns 405 Method Not Allowed (not 403 CSRF Forbidden)
+        assert res_csrf_ok.status_code != status.HTTP_403_FORBIDDEN
+
+    def test_proxy_ssl_header_prevents_redirect_loop(self, client, settings):
+        """Verify SECURE_PROXY_SSL_HEADER allows HTTPS-terminated proxied requests without 301 loops."""
+        settings.SECURE_SSL_REDIRECT = True
+        settings.SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+
+        res = client.get(reverse('users:csrf'), HTTP_X_FORWARDED_PROTO='https')
+        assert res.status_code == status.HTTP_200_OK

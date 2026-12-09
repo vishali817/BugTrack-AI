@@ -381,13 +381,16 @@ class AttachmentDownloadView(APIView):
 
         storage = _get_storage()
         try:
-            absolute_path = storage.retrieve_path(attachment.file_path)
+            file_stream = storage.open_file(attachment.file_path)
         except FileNotFoundError:
             raise NotFound("Attachment file could not be found on storage.")
 
+        safe_filename = (
+            attachment.original_filename.replace('"', '').replace('\r', '').replace('\n', '')
+        )
         response = FileResponse(
-            open(absolute_path, 'rb'),
+            file_stream,
             content_type=attachment.file_type or 'application/octet-stream',
         )
-        response['Content-Disposition'] = f'attachment; filename="{attachment.original_filename}"'
+        response['Content-Disposition'] = f'attachment; filename="{safe_filename}"'
         return response

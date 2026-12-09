@@ -27,23 +27,29 @@ from apps.users.serializers import (
 
 def set_refresh_cookie(response: Response, refresh_token: str) -> None:
     """Helper to attach the refresh token as a secure, HTTP-only cookie."""
-    response.set_cookie(
-        key=settings.JWT_COOKIE_NAME,
-        value=str(refresh_token),
-        max_age=int(settings.REFRESH_TOKEN_LIFETIME.total_seconds()),
-        httponly=settings.JWT_COOKIE_HTTPONLY,
-        secure=settings.JWT_COOKIE_SECURE,
-        samesite=settings.JWT_COOKIE_SAMESITE,
-        path=settings.JWT_COOKIE_PATH,
-    )
+    cookie_kwargs = {
+        'key': settings.JWT_COOKIE_NAME,
+        'value': str(refresh_token),
+        'max_age': int(settings.REFRESH_TOKEN_LIFETIME.total_seconds()),
+        'httponly': settings.JWT_COOKIE_HTTPONLY,
+        'secure': settings.JWT_COOKIE_SECURE,
+        'samesite': settings.JWT_COOKIE_SAMESITE,
+        'path': settings.JWT_COOKIE_PATH,
+    }
+    if getattr(settings, 'JWT_COOKIE_DOMAIN', None):
+        cookie_kwargs['domain'] = settings.JWT_COOKIE_DOMAIN
+    response.set_cookie(**cookie_kwargs)
 
 def clear_refresh_cookie(response: Response) -> None:
     """Helper to delete the refresh token cookie."""
-    response.delete_cookie(
-        key=settings.JWT_COOKIE_NAME,
-        path=settings.JWT_COOKIE_PATH,
-        samesite=settings.JWT_COOKIE_SAMESITE,
-    )
+    delete_kwargs = {
+        'key': settings.JWT_COOKIE_NAME,
+        'path': settings.JWT_COOKIE_PATH,
+        'samesite': settings.JWT_COOKIE_SAMESITE,
+    }
+    if getattr(settings, 'JWT_COOKIE_DOMAIN', None):
+        delete_kwargs['domain'] = settings.JWT_COOKIE_DOMAIN
+    response.delete_cookie(**delete_kwargs)
 
 @method_decorator(ensure_csrf_cookie, name='dispatch')
 class CSRFTokenView(APIView):
